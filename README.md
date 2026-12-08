@@ -1,5 +1,14 @@
 # Claude / Claude Code Fixed Egress and Chain Proxy Configuration Guide
 
+> [!WARNING]
+> **Translation Notice**
+>
+> This README has been translated with **DeepSeek**.
+>
+> This repository is forked from the original project: [ychenfen/claude-region-proxy-guide](https://github.com/ychenfen/claude-region-proxy-guide)
+>
+> Please refer to the original repository for the authoritative source. Translations may contain inaccuracies or may not reflect the latest updates from the upstream project.
+
 Records how to configure "local application → relay → fixed SOCKS5 egress" into an inspectable, rollback-capable network path, and how to avoid double proxying when AdsPower manages SOCKS5 on its own.
 
 **This project discusses network connectivity and egress consistency. It does not provide methods for bypassing account bans, regional eligibility, or terms of service, nor does it promise "residential IP ban prevention."** Please use it only in regions and within authorized scopes where the service permits; handle account issues through official support.
