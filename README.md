@@ -66,7 +66,7 @@ Regardless of whether you purchased a residential IP or another fixed egress, fi
 
 When a relay is needed, the egress node uses:
 
----yaml
+```yaml
 # Configuration snippet, not a complete subscription; fill in real nodes and credentials locally.
 name: US_EXIT
 type: socks5
@@ -74,7 +74,7 @@ server: 203.0.113.10
 port: 1080
 dialer-proxy: RELAY_NODE
 udp: false
----
+```
 
 `dialer-proxy` indicates which node is used when connecting to this proxy server. Do not let the relay depend on the egress itself, and do not place the egress into its own upstream selection group.
 
