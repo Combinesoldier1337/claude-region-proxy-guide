@@ -1,81 +1,81 @@
-# Claude / Claude Code 固定出口与链式代理配置指南
+# Claude / Claude Code Fixed Egress and Chain Proxy Configuration Guide
 
-记录如何把“本机应用 → 中转 → 固定 SOCKS5 出口”配置成可检查、可回滚的网络路径，以及 AdsPower 自行管理 SOCKS5 时如何避免重复代理。
+Records how to configure "local application → relay → fixed SOCKS5 egress" into an inspectable, rollback-capable network path, and how to avoid double proxying when AdsPower manages SOCKS5 on its own.
 
-**本项目讨论网络连通性与出口一致性，不提供绕过账号封禁、地区资格或服务条款的方法，也不承诺“住宅 IP 防封”。** 请仅在服务允许的地区和授权范围内使用；账号问题通过官方支持处理。
+**This project discusses network connectivity and egress consistency. It does not provide methods for bypassing account bans, regional eligibility, or terms of service, nor does it promise "residential IP ban prevention."** Please use it only in regions and within authorized scopes where the service permits; handle account issues through official support.
 
-本文使用公开占位符：`203.0.113.10` 是文档保留地址，`relay.example.invalid` 是不可用的示例域名，不能直接连接。真实凭据只保存在自己的客户端或安全存储中。
+This article uses public placeholders: `203.0.113.10` is a documentation-reserved address, `relay.example.invalid` is an unusable example domain and cannot be connected to directly. Real credentials are stored only in your own client or secure storage.
 
-## 从哪里开始
+## Where to Start
 
-| 需求 | 文档 |
+| Need | Document |
 | --- | --- |
-| Google / Gemini / Antigravity 登录卡 `96831` 短信验证（`+86` 接码方案） | [2026-11-09 接码验证图文实测](docs/2026-11-09-google-gemini-sms-verification.md) · 本页“附：Google 短信验证方案” |
-| 中转、固定出口、VPS 分别做什么 | 本页“方案原理”和“成本” |
-| 搬瓦工 VPS 作 AnyTLS 前置，Windows 固定链与整机防直连 | [2026-10-26 完整部署记录](docs/2026-10-26-bwh-windows-chain.md) · [配置与脚本](examples/bwh-anytls/README.md) · [验收结果](docs/2026-10-26-verification.md) |
-| 固定整机业务出口、处理 DNS / UDP / IPv6 | [固定出口与系统保护](docs/fixed-egress.md) |
-| AdsPower 自配 SOCKS5，电脑仅提供中转 | [AdsPower 双层代理接法](docs/adspower.md) |
-| 配置另一台 Windows 电脑 | [Windows 接手清单](docs/windows.md) |
-| 中转失效自动切换，最终出口不变 | [macOS 四路备用与验收](docs/2026-10-06-macos-relay-failover.md) · [四路模板](examples/fixed-egress-failover.js) |
-| 查看已有 Windows 三路实测 | [实施记录](docs/2026-10-04-windows-fixed-egress.md) · [验收边界](docs/2026-10-04-verification.md) |
-| 验收、排障、公开分享前脱敏 | [验收与隐私清单](docs/verification-and-privacy.md) |
-| 给本地 Codex 接手 | [本地助手任务模板](docs/local-agent-handoff.md) |
-| 检查模板和文档 | `node tests/verify.cjs`（不修改网络） |
+| Google / Gemini / Antigravity login stuck on `96831` SMS verification (`+86` code-receiving solution) | [2026-11-09 SMS Verification Illustrated Walkthrough](docs/2026-11-09-google-gemini-sms-verification.md) · "Appendix: Google SMS Verification Solution" on this page |
+| What the relay, fixed egress, and VPS each do | "Solution Principles" and "Cost" on this page |
+| BandwagonHost VPS as AnyTLS front end, Windows fixed chain and system-wide direct-connection prevention | [2026-10-26 Full Deployment Record](docs/2026-10-26-bwh-windows-chain.md) · [Configuration and Scripts](examples/bwh-anytls/README.md) · [Verification Results](docs/2026-10-26-verification.md) |
+| Fixed system-wide business egress, handling DNS / UDP / IPv6 | [Fixed Egress and System Protection](docs/fixed-egress.md) |
+| AdsPower self-configured SOCKS5, computer only provides relay | [AdsPower Dual-Layer Proxy Setup](docs/adspower.md) |
+| Configure another Windows computer | [Windows Handover Checklist](docs/windows.md) |
+| Automatic switching when relay fails, final egress unchanged | [macOS Four-Way Fallback and Verification](docs/2026-10-06-macos-relay-failover.md) · [Four-Way Template](examples/fixed-egress-failover.js) |
+| View existing Windows three-way test results | [Implementation Record](docs/2026-10-04-windows-fixed-egress.md) · [Verification Boundaries](docs/2026-10-04-verification.md) |
+| Verification, troubleshooting, sanitization before public sharing | [Verification and Privacy Checklist](docs/verification-and-privacy.md) |
+| Hand off to local Codex | [Local Assistant Task Template](docs/local-agent-handoff.md) |
+| Check templates and documentation | `node tests/verify.cjs` (does not modify network) |
 
-## 方案原理
+## Solution Principles
 
 ```text
-本机应用 → 本地 HTTP / TUN → 中转节点 → 固定 SOCKS5 出口 → 目标网站
+Local Application → Local HTTP / TUN → Relay Node → Fixed SOCKS5 Egress → Target Website
 ```
 
-- **本机入口**接收应用流量。HTTP 系统代理不覆盖所有程序；TUN 能扩大覆盖范围，但排除规则、其他 VPN 和系统防火墙仍会影响路径。
-- **中转节点**负责到代理服务器的传输，可以是已有合法代理服务、自建 VPS 或其他获授权的连接，不一定要新买服务器。
-- **固定出口**是目标网站通常看到的最后一跳。服务器地址不一定等于对所有网站的回显地址，需要实测。
+- **Local entry point** receives application traffic. HTTP system proxy does not cover all programs; TUN can expand coverage, but exclusion rules, other VPNs, and system firewalls can still affect the path.
+- **Relay node** handles transport to the proxy server. It can be an existing legitimate proxy service, a self-built VPS, or another authorized connection—it does not necessarily require buying a new server.
+- **Fixed egress** is the last hop that the target website typically sees. The server address does not necessarily equal the echo address for all websites; this must be tested.
 
-“静态”不等于真实家庭住宅、独享、低风险或支持 UDP/IPv6。ASN、第三方评分和供应商标签都不能代替能力验证。SOCKS5 是否需要中转、机房 IP 能否正常使用，均应实测，不能仅凭 IP 类型推断封禁原因。
+"Static" does not equal real residential home broadband, exclusive use, low risk, or UDP/IPv6 support. ASN, third-party scores, and vendor labels cannot replace capability verification. Whether SOCKS5 requires a relay and whether a data-center IP can be used normally should both be tested in practice; ban reasons cannot be inferred solely from IP type.
 
-额外一跳可能改善路由，也可能增加延迟和故障点；网络优化不改变账号资格。
+An extra hop may improve routing, or it may add latency and points of failure; network optimization does not change account eligibility.
 
-## 前置条件
+## Prerequisites
 
-- 支持所需字段的 Mihomo 客户端，例如兼容版本的 Clash Verge Rev；先核对版本，不要求盲目升级。
-- 合法可用的中转与固定 SOCKS5 服务，已核对有效期、并发、认证和协议支持。
-- 配置备份、明确回滚入口，以及必要时的正常管理员授权。
-- 目标应用本身具有合法访问资格。网络测试通过不等于账号可用。
+- A Mihomo client that supports the required fields, such as a compatible version of Clash Verge Rev; check the version first—do not upgrade blindly.
+- Legitimate, usable relay and fixed SOCKS5 services, with validity period, concurrency, authentication, and protocol support already verified.
+- Configuration backup, a clear rollback entry point, and normal administrator authorization when necessary.
+- The target application itself has legitimate access eligibility. Passing network tests does not mean the account is usable.
 
-## 第一步：买静态住宅 IP
+## Step 1: Buy a Static Residential IP
 
-这一步**不是必选项**。先判断现有服务能否满足固定出口和连通性需求，不按品牌、套餐名或 IP 评分购物。
+This step is **not mandatory**. First determine whether your existing services can meet the fixed egress and connectivity requirements; do not shop based on brand, plan name, or IP score.
 
-购买前核对：固定期限、独享程度、实际出口位置、认证方式、UDP/IPv6 能力、并发限制、中转支持，以及故障/退款规则。“静态 ISP”标签不能自动证明它是真实家庭宽带。
+Before purchasing, verify: fixed term, degree of exclusivity, actual egress location, authentication method, UDP/IPv6 capability, concurrency limits, relay support, and failure/refund rules. The "Static ISP" label cannot automatically prove that it is real home broadband.
 
-用户名、密码和订阅链接都是秘密。**不要发给聊天机器人或在线转换网站，也不要写入公开 Issues、截图或代码仓库。** 在可信本机客户端填写即可。
+Usernames, passwords, and subscription links are all secrets. **Do not send them to chatbots or online conversion websites, and do not write them into public Issues, screenshots, or code repositories.** Simply fill them in on a trusted local client.
 
-## 第二步：把住宅 IP 加进 Clash
+## Step 2: Add the Residential IP to Clash
 
-无论购买的是住宅还是其他固定出口，都先在客户端私有配置中添加 SOCKS5 节点，示例名为 `US_EXIT`；在同一配置中保留中转节点 `RELAY_NODE`。
+Regardless of whether you purchased a residential IP or another fixed egress, first add a SOCKS5 node to the client's private configuration, with the example name `US_EXIT`; keep the relay node `RELAY_NODE` in the same configuration.
 
-需要中转时，出口节点使用：
+When a relay is needed, the egress node uses:
 
-```yaml
-# 配置片段，不是完整订阅；真实节点与凭据在本机填写。
+---yaml
+# Configuration snippet, not a complete subscription; fill in real nodes and credentials locally.
 name: US_EXIT
 type: socks5
 server: 203.0.113.10
 port: 1080
 dialer-proxy: RELAY_NODE
 udp: false
-```
+---
 
-`dialer-proxy` 表示连接这个代理服务器时经哪个节点。不要让中转依赖出口自身，也不要把出口放入它自己的上游选择组。
+`dialer-proxy` indicates which node is used when connecting to this proxy server. Do not let the relay depend on the egress itself, and do not place the egress into its own upstream selection group.
 
-`udp: false` 是“尚未验证 UDP，因此不启用”的保守示例。付费开通 UDP 不证明每一跳都支持它；确有需要时单独验收。
+`udp: false` is a conservative example meaning "UDP has not been verified, therefore it is not enabled." Paying to enable UDP does not prove that every hop supports it; if you truly need it, verify it separately.
 
-GUI 的“前置代理”“链式代理”与增强脚本可能修改同一字段，不应机械地全部叠加。以生成配置和运行态连接为准。
+The GUI's "front proxy" / "chain proxy" and enhancement scripts may modify the same field and should not be mechanically stacked all together. Rely on the generated configuration and the runtime connection as the source of truth.
 
-## 第三步：在链式代理里连接
+## Step 3: Connect Within the Chain Proxy
 
-选择一种配置入口：GUI 或增强脚本。确认生成链路恰好是 `RELAY_NODE → US_EXIT`，再从实际应用入口发起请求。示例端口必须与自己的客户端一致：
+Choose one configuration entry point: GUI or enhancement script. Confirm that the generated chain is exactly `RELAY_NODE → US_EXIT`, then initiate requests from the actual application entry point. The example port must match your own client:
 
 ```sh
 curl -q --fail --silent --show-error --connect-timeout 5 --max-time 15 \
@@ -84,86 +84,86 @@ curl -q --fail --silent --show-error --connect-timeout 5 --max-time 15 \
   https://www.cloudflare.com/cdn-cgi/trace
 ```
 
-Windows 使用 `curl.exe`，不要误用 PowerShell 别名。保持 TLS 校验；回显包含公网 IP，分享前脱敏。
+On Windows use `curl.exe`, and do not mistakenly use the PowerShell alias. Keep TLS verification enabled; the echo contains the public IP, so sanitize it before sharing.
 
-`Timeout` 只说明那次探测失败，不是“配置正确的正常现象”。延迟数字也不证明真实业务路径、长期稳定性或账号可用。
+`Timeout` only means that particular probe failed—it is not "a normal phenomenon of a correct configuration." Latency numbers also do not prove the real business path, long-term stability, or account usability.
 
-## 补充链式代理脚本(一段JS代码，更加方便进行配置！)
+## Supplementary Chain Proxy Script (a piece of JS code, making configuration more convenient!)
 
-保留原有入口：[链式代理脚本.js](链式代理脚本.js)。本次在社区贡献基础上收敛为固定出口模板，不再静默回退到中转出口或 DIRECT，也不再关闭证书校验。
+The original entry point is retained: [链式代理脚本.js](链式代理脚本.js). This time, building on community contributions, it has been narrowed down to a fixed-egress template: it no longer silently falls back to the relay egress or DIRECT, and no longer disables certificate verification.
 
-默认 `enabled: false`，原样返回输入。模板不含真实节点和凭据，不会启用 TUN、购买服务或安装防火墙。
+By default `enabled: false`, and the input is returned as-is. The template contains no real nodes or credentials, and will not enable TUN, purchase services, or install firewalls.
 
-1. 备份配置与增强脚本，确认目标节点已存在。
-2. 在私有副本设置 `exitNode`、`relayNode`、`exitServer`、`exitPort`、可达的 `bootstrapDoh`。不要提交这个私有副本。
-3. 确认采用单出口模式：脚本会替换运行态分流规则与分组、移除其他运行态节点及规则源，不删除原订阅文件。
-4. 应用自管 SOCKS5 时启用 `appManagedSocks`，参见 [AdsPower 接法](docs/adspower.md)。
-5. 设置 `enabled: true`，用本机内核校验候选配置，通过后加载并验收。
+1. Back up the configuration and enhancement script, and confirm that the target nodes already exist.
+2. In a private copy, set `exitNode`, `relayNode`, `exitServer`, `exitPort`, and a reachable `bootstrapDoh`. Do not commit this private copy.
+3. Confirm that single-egress mode is used: the script will replace runtime routing rules and groups, and remove other runtime nodes and rule sources, without deleting the original subscription files.
+4. When the app manages SOCKS5 itself, enable `appManagedSocks`; see [AdsPower Setup](docs/adspower.md).
+5. Set `enabled: true`, validate the candidate configuration with the local core, and after it passes, load it and verify.
 
-缺节点、类型不符、依赖环或重复名称会输出拒绝公网业务的配置，不自动换出口。端口冲突会抛出错误，此时必须停止部署；**客户端可能保留旧配置，脚本报错不等于系统断网保护。**
+Missing nodes, type mismatches, dependency cycles, or duplicate names will output a configuration that denies public-network traffic, without automatically switching egress. Port conflicts will throw an error, and at that point deployment must stop; **the client may retain the old configuration, so a script error does not equal system-level network-disconnection protection.**
 
-## 常见问题
+## FAQ
 
-**AdsPower 报 `ERR_SOCKS_CONNECTION_FAILED`**
+**AdsPower reports `ERR_SOCKS_CONNECTION_FAILED`**
 
-检查代理类型、端点、认证，再确认“连接 SOCKS5 服务器”是否又被套了一次 SOCKS5。参见 [精确中转例外](docs/adspower.md)；仅凭截图不能确定根因。
+Check the proxy type, endpoint, and authentication, then confirm whether "connect to SOCKS5 server" has been wrapped in SOCKS5 once again. See [Precise Relay Exceptions](docs/adspower.md); a screenshot alone cannot determine the root cause.
 
-**检测页仍出现国内 DNS、UDP 或 IPv6**
+**The detection page still shows domestic DNS, UDP, or IPv6**
 
-TCP、DNS、UDP/STUN、IPv6、WebRTC 分开检查。HTTP 出口正确不证明其他协议也正确，禁用 AAAA 不等于禁止 IPv6 字面地址直连。见 [验收清单](docs/verification-and-privacy.md)。
+Check TCP, DNS, UDP/STUN, IPv6, and WebRTC separately. A correct HTTP egress does not prove that other protocols are also correct, and disabling AAAA does not equal prohibiting direct connections to IPv6 literal addresses. See the [Verification Checklist](docs/verification-and-privacy.md).
 
-**网络通了，网站仍提示地区或账号问题**
+**The network works, but the website still reports region or account issues**
 
-分清网络错误、网站验证、地区资格和账号状态。匿名 API 的 401 不是登录/对话成功；不要通过借账号、清指纹或伪造时区处理封禁，使用官方支持渠道。
+Distinguish between network errors, website verification, regional eligibility, and account status. A 401 from an anonymous API is not a successful login/conversation; do not handle bans by borrowing accounts, clearing fingerprints, or faking time zones—use official support channels.
 
-**经常卡住，优化线路 VPS 会不会好？**
+**It often gets stuck—would optimizing the route VPS help?**
 
-可能改善本机到中转的路由，但不能修复出口拥堵、服务端故障或浏览器配置。记录故障时的 DNS、失败率、请求耗时和长连接中断，再比较同一出口、同一时段的候选中转。没有对照测试就不能给出提速比例。
+It may improve the route from the local machine to the relay, but it cannot fix egress congestion, server-side failures, or browser configuration. Record the DNS, failure rate, request latency, and long-connection interruptions at the time of the failure, then compare candidate relays on the same egress during the same time period. Without a controlled test, no speedup percentage can be given.
 
-## 附：Google / Gemini / Antigravity 登录卡设备短信验证（`96831` 尚未送达）解决方案
+## Appendix: Solution for Google / Gemini / Antigravity Login Stuck on Device SMS Verification (`96831` Not Yet Delivered)
 
-如果放弃折腾容易封号的 Claude，改用 **Google Gemini** 或 **Google Antigravity IDE**（`Gemini 4 Argon`），在登录 Google 账号触发身份验证时，经常会遇到**向 `96831` 发送短信一直提示「❗尚未送达」、验证页面无限转圈（这可能需要一些时间）**的问题。完整图文见 [2026-11-09 接码验证实测记录](docs/2026-11-09-google-gemini-sms-verification.md)。
+If you give up on Claude—which is easily banned after much tinkering—and switch to **Google Gemini** or **Google Antigravity IDE** (`Gemini 4 Argon`), you will often encounter the following problem when logging into a Google account and triggering identity verification: **sending an SMS to `96831` keeps showing "❗Not yet delivered," and the verification page spins indefinitely (this may take some time)**. For the full illustrated walkthrough, see the [2026-11-09 SMS Verification Test Record](docs/2026-11-09-google-gemini-sms-verification.md).
 
-### 1. 为什么一直发不出去？（验证身份的两个选项）
+### 1. Why can't it be sent out? (Two options for identity verification)
 
-Google 的电话号码身份验证分为两个选项：
+Google's phone number identity verification is divided into two options:
 
-- **选项一（要求你主动发短信给官方 / 上行验证）**：页面提示 `为安全起见，Google 需要验证您的设备或电话号码`，并拉起手机短信向 `96831` 发送 `原样发送此消息。(随机令牌)`。中国大陆（`+86`）手机号无法向 `96831` 发送该类跨网验证短信，会一直报错**「尚未送达」**，导致验证页无限转圈。
-- **选项二（官方给你发短信验证 / 下行接码）**：由 Google 官方给你的手机号下发 6 位数字验证码短信，填回页面完成核验。
+- **Option One (requires you to actively send an SMS to the official number / outbound verification)**: The page prompts `For security reasons, Google needs to verify your device or phone number`, and brings up your phone's SMS app to send `Send this message as-is. (random token)` to `96831`. Mainland China (`+86`) phone numbers cannot send this type of cross-network verification SMS to `96831`, and will keep reporting **"Not yet delivered,"** causing the verification page to spin indefinitely.
+- **Option Two (the official side sends you an SMS verification / inbound code reception)**: Google officially sends a 6-digit verification code SMS to your phone number, which you enter back on the page to complete verification.
 
-| 选项一失败：向 `96831` 主动发短信提示「尚未送达」 | 页面表现：Google 验证页无限转圈 |
+| Option One fails: actively sending an SMS to `96831` shows "Not yet delivered" | Page behavior: Google verification page spins indefinitely |
 | :---: | :---: |
-| ![向 96831 主动发短信失败](docs/assets/01-google-sms-outbound-96831-failed.jpg) | ![Google 验证页无限转圈](docs/assets/02-google-device-verification-spinner.jpg) |
+| ![Actively sending an SMS to 96831 fails](docs/assets/01-google-sms-outbound-96831-failed.jpg) | ![Google verification page spinning indefinitely](docs/assets/02-google-device-verification-spinner.jpg) |
 
-### 2. 怎么切到「官方发短信接码」（支持 `+86` 中国手机号）？
+### 2. How to Switch to "Official SMS Code Reception" (Supports `+86` Chinese Phone Numbers)?
 
-1. **开启全局代理（Global）**：将代理客户端切成全局模式，防止认证域名分流遗漏。
-2. **从 Google Cloud Shell 入口登录**：在浏览器打开 **`https://shell.cloud.google.com`** 并登录 Google 账号。
-3. **选择第二个验证选项（接码验证）**：该入口支持中国大陆（`+86`）短信接收方式。验证身份时**不要选第一个「主动发短信给官方」**，而是选**第二个选项「官方给你发短信验证（接收验证码）」**，填入 `+86` 手机号即可正常收到验证码并登录成功。
-4. **直接使用 Gemini / Antigravity**：验证通过后即可直接登录 Gemini 及 Antigravity IDE（底层调用 `Gemini 4 Argon`）：
+1. **Enable Global Proxy (Global)**: Switch the proxy client to global mode to prevent authentication domains from being missed by routing rules.
+2. **Log in via the Google Cloud Shell entry point**: Open **`https://shell.cloud.google.com`** in your browser and log in to your Google account.
+3. **Choose the second verification option (code reception verification)**: This entry point supports Mainland China (`+86`) SMS reception. When verifying identity, **do not choose the first option "actively send an SMS to the official number"**; instead choose **the second option "the official side sends you an SMS verification (receive verification code)"**, fill in your `+86` phone number, and you can normally receive the verification code and log in successfully.
+4. **Use Gemini / Antigravity directly**: After verification passes, you can directly log in to Gemini and the Antigravity IDE (which calls `Gemini 4 Argon` under the hood):
 
-![Antigravity IDE 登录成功并使用 Gemini 4 Argon](docs/assets/03-antigravity-gemini-4-argon-login.jpg)
+![Antigravity IDE successfully logged in and using Gemini 4 Argon](docs/assets/03-antigravity-gemini-4-argon-login.jpg)
 
-## 成本
+## Cost
 
-成本由已有中转、可选 VPS 和可选固定出口组成。不存在必须购买的“约 50 美元套餐”；计费周期、流量、线路和退款政策以当时条款为准。现有中转稳定时，不必为多加一层买 VPS。优先短期测试，再决定续费。
+Cost consists of an existing relay, an optional VPS, and an optional fixed egress. There is no mandatory "roughly $50 plan" that must be purchased; billing cycles, traffic, routes, and refund policies are subject to the terms in effect at the time. If your existing relay is stable, there is no need to buy a VPS just to add another layer. Prioritize short-term testing before deciding whether to renew.
 
-## 验证与公开分享
+## Verification and Public Sharing
 
-```sh
+---sh
 node tests/verify.cjs
-```
+---
 
-该命令检查合成配置、规则顺序、缺节点拒绝、AdsPower 例外、文档链接和公开文件脱敏；不读取真实代理配置，不修改网络。
+This command checks synthetic configurations, rule ordering, rejection of missing nodes, AdsPower exceptions, documentation links, and sanitization of public files; it does not read real proxy configurations or modify the network.
 
-案例边界见 [验收与隐私清单](docs/verification-and-privacy.md)。旧截图已从本次拟提交文件中移除，改用文本示例；**旧 Git 历史、缓存、fork 和旧 ZIP 不会自动清除**。真实凭据曾公开时，先撤销/轮换，再单独处理历史。
+For case boundaries, see the [Verification and Privacy Checklist](docs/verification-and-privacy.md). Old screenshots have been removed from the files proposed for this submission and replaced with text examples; **old Git history, caches, forks, and old ZIPs will not be automatically cleared**. If real credentials were ever made public, revoke/rotate them first, then handle the history separately.
 
-## 参考
+## References
 
-- [Claude Code 网络配置](https://code.claude.com/docs/en/network-config)
-- [Mihomo 配置文档](https://wiki.metacubex.one/)
-- [Windows 防火墙规则](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/rules)
-- [WSL 网络模式](https://learn.microsoft.com/en-us/windows/wsl/networking)
-- [GitHub：移除敏感数据](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository)
+- [Claude Code Network Configuration](https://code.claude.com/docs/en/network-config)
+- [Mihomo Configuration Documentation](https://wiki.metacubex.one/)
+- [Windows Firewall Rules](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/rules)
+- [WSL Networking Modes](https://learn.microsoft.com/en-us/windows/wsl/networking)
+- [GitHub: Removing Sensitive Data](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository)
 
-按实际软件版本复核字段支持；参考链接不是账号资格或服务可用性的保证。
+Re-verify field support against the actual software version; reference links are not a guarantee of account eligibility or service availability.
