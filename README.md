@@ -90,7 +90,7 @@ On Windows use `curl.exe`, and do not mistakenly use the PowerShell alias. Keep 
 
 ## Supplementary Chain Proxy Script (a piece of JS code, making configuration more convenient!)
 
-The original entry point is retained: [链式代理脚本.js](链式代理脚本.js). This time, building on community contributions, it has been narrowed down to a fixed-egress template: it no longer silently falls back to the relay egress or DIRECT, and no longer disables certificate verification.
+The original entry point is retained: [ChainProxyScript.js](ChainProxyScript.js). This time, building on community contributions, it has been narrowed down to a fixed-egress template: it no longer silently falls back to the relay egress or DIRECT, and no longer disables certificate verification.
 
 By default `enabled: false`, and the input is returned as-is. The template contains no real nodes or credentials, and will not enable TUN, purchase services, or install firewalls.
 
@@ -150,9 +150,9 @@ Cost consists of an existing relay, an optional VPS, and an optional fixed egres
 
 ## Verification and Public Sharing
 
----sh
+```sh
 node tests/verify.cjs
----
+```
 
 This command checks synthetic configurations, rule ordering, rejection of missing nodes, AdsPower exceptions, documentation links, and sanitization of public files; it does not read real proxy configurations or modify the network.
 
